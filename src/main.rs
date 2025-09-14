@@ -20,9 +20,14 @@ fn main() -> std::io::Result<()> {
 
         thread::spawn(move || {
             let mut buffer = [0; 512];
-            if let Ok(n) = stream.read(&mut buffer) {
+            loop {
+                let n = match stream.read(&mut buffer) {
+                    Ok(0) => break, // Connection closed
+                    Ok(n) => n,
+                    Err(_) => break,
+                };
                 let input = &buffer[..n];
-
+                
                 if let Some(args) = parse_resp(input) {
                     if args.len() > 0 {
                         match args[0].to_uppercase().as_str() {
@@ -57,7 +62,8 @@ fn main() -> std::io::Result<()> {
                                         let response = format!("${}\r\n{}\r\n", value.len(), value);
                                         let _ = stream.write_all(response.as_bytes());
                                     } else {
-                                        let _ = stream.write_all(b"$-1\r\n"); // Null bulk string
+                                        let _ = stream.write_all(b"$-1\r\n");
+                                        // Null bulk string
                                     }
                                 } else {
                                     let _ = stream.write_all(
