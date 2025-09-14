@@ -11,17 +11,64 @@ fn main() -> std::io::Result<()> {
         let n = stream.read(&mut buffer)?;
         let input = &buffer[..n];
 
-        // Try to parse RESP for PING
-        if is_ping_command(input) {
-            stream.write_all(b"+PONG\r\n")?;
+        if let Some(args) = parse_resp(input) {
+            if args.len() > 0 {
+                match args[0].to_uppercase().as_str() {
+                    "PING" => {
+                        stream.write_all(b"+PONG\r\n")?;
+                    }
+                    "ECHO" => {
+                        if args.len() == 2 {
+                            let response = format!("${}\r\n{}\r\n", args[1].len(), args[1]);
+                            stream.write_all(response.as_bytes())?;
+                        } else {
+                            stream.write_all(
+                                b"-ERR wrong number of arguments for 'echo' command\r\n",
+                            )?;
+                        }
+                    }
+                    _ => {
+                        stream.write_all(b"-ERR unknown command\r\n")?;
+                    }
+                }
+            }
         } else {
-            stream.write_all(b"-ERR unknown command\r\n")?;
+            stream.write_all(b"-ERR invalid input\r\n")?;
         }
     }
     Ok(())
 }
 
-fn is_ping_command(input: &[u8]) -> bool {
-    let input_str = String::from_utf8_lossy(input);
-    input_str.trim().to_uppercase().ends_with("PING")
+// Very basic RESP array and bulk string parser
+fn parse_resp(input: &[u8]) -> Option<Vec<String>> {
+    // Example, client send: *2\r\n$4\r\nECHO\r\n$5\r\nhello\r\n
+    let input = std::str::from_utf8(input).ok()?;
+    let mut lines = input.split("\r\n").filter(|l| !l.is_empty());
+
+    let first = lines.next()?;
+    if !first.starts_with('*') {
+        // Not an array
+        return None;
+    }
+
+    let num_elements: usize = first[1..].parse().ok()?;
+    let mut result = Vec::with_capacity(num_elements);
+
+    while let Some(line) = lines.next() {
+        if line.starts_with("$") {
+            let len: usize = line[1..].parse().ok()?;
+            if let Some(data) = lines.next() {
+                if data.len() == len {
+                    result.push(data.to_string());
+                } else {
+                    return None; // Length mismatch
+                }
+            }
+        }
+    }
+    if result.len() == num_elements {
+        Some(result)
+    } else {
+        None
+    }
 }
