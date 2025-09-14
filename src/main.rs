@@ -1,69 +1,80 @@
 use std::collections::HashMap;
 use std::io::Write;
+use std::sync::{
+    Arc,   // (Atomic Reference Counted) allows multiple threads to share ownership.
+    Mutex, // (Mutual Exclusion) ensures only one thread can modify the store at a time.
+};
+use std::thread;
 use std::{io::Read, net::TcpListener};
 
 fn main() -> std::io::Result<()> {
     let listener = TcpListener::bind("127.0.0.1:6379")?;
     println!("Listening on 127.0.0.1:6379");
 
-    // Our in-memory key-value store
-    let mut store: HashMap<String, String> = HashMap::new();
+    // Shared, thread-safe in-memory store
+    let store = Arc::new(Mutex::new(HashMap::new()));
 
     for stream in listener.incoming() {
         let mut stream = stream?;
-        let mut buffer = [0; 512];
-        let n = stream.read(&mut buffer)?;
-        let input = &buffer[..n];
+        let store = Arc::clone(&store);
 
-        if let Some(args) = parse_resp(input) {
-            if args.len() > 0 {
-                match args[0].to_uppercase().as_str() {
-                    "PING" => {
-                        stream.write_all(b"+PONG\r\n")?;
-                    }
-                    "ECHO" => {
-                        if args.len() == 2 {
-                            let response = format!("${}\r\n{}\r\n", args[1].len(), args[1]);
-                            stream.write_all(response.as_bytes())?;
-                        } else {
-                            stream.write_all(
-                                b"-ERR wrong number of arguments for 'echo' command\r\n",
-                            )?;
-                        }
-                    }
-                    "SET" => {
-                        if args.len() == 3 {
-                            store.insert(args[1].clone(), args[2].clone());
-                            stream.write_all(b"+OK\r\n")?;
-                        } else {
-                            stream.write_all(
-                                b"-ERR wrong number of arguments for 'set' command\r\n",
-                            )?;
-                        }
-                    }
-                    "GET" => {
-                        if args.len() == 2 {
-                            if let Some(value) = store.get(&args[1]) {
-                                let response = format!("${}\r\n{}\r\n", value.len(), value);
-                                stream.write_all(response.as_bytes())?;
-                            } else {
-                                stream.write_all(b"$-1\r\n")?; // Null bulk string
+        thread::spawn(move || {
+            let mut buffer = [0; 512];
+            if let Ok(n) = stream.read(&mut buffer) {
+                let input = &buffer[..n];
+
+                if let Some(args) = parse_resp(input) {
+                    if args.len() > 0 {
+                        match args[0].to_uppercase().as_str() {
+                            "PING" => {
+                                let _ = stream.write_all(b"+PONG\r\n");
                             }
-
-                        } else {
-                            stream.write_all(
-                                b"-ERR wrong number of arguments for 'get' command\r\n",
-                            )?;
+                            "ECHO" => {
+                                if args.len() == 2 {
+                                    let response = format!("${}\r\n{}\r\n", args[1].len(), args[1]);
+                                    let _ = stream.write_all(response.as_bytes());
+                                } else {
+                                    let _ = stream.write_all(
+                                        b"-ERR wrong number of arguments for 'echo' command\r\n",
+                                    );
+                                }
+                            }
+                            "SET" => {
+                                if args.len() == 3 {
+                                    let mut store = store.lock().unwrap();
+                                    store.insert(args[1].clone(), args[2].clone());
+                                    let _ = stream.write_all(b"+OK\r\n");
+                                } else {
+                                    let _ = stream.write_all(
+                                        b"-ERR wrong number of arguments for 'set' command\r\n",
+                                    );
+                                }
+                            }
+                            "GET" => {
+                                if args.len() == 2 {
+                                    let store = store.lock().unwrap();
+                                    if let Some(value) = store.get(&args[1]) {
+                                        let response = format!("${}\r\n{}\r\n", value.len(), value);
+                                        let _ = stream.write_all(response.as_bytes());
+                                    } else {
+                                        let _ = stream.write_all(b"$-1\r\n"); // Null bulk string
+                                    }
+                                } else {
+                                    let _ = stream.write_all(
+                                        b"-ERR wrong number of arguments for 'get' command\r\n",
+                                    );
+                                }
+                            }
+                            _ => {
+                                let _ = stream.write_all(b"-ERR unknown command\r\n");
+                            }
                         }
                     }
-                    _ => {
-                        stream.write_all(b"-ERR unknown command\r\n")?;
-                    }
+                } else {
+                    let _ = stream.write_all(b"-ERR invalid input\r\n");
                 }
             }
-        } else {
-            stream.write_all(b"-ERR invalid input\r\n")?;
-        }
+        });
     }
     Ok(())
 }
