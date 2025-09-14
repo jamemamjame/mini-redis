@@ -1,9 +1,13 @@
+use std::collections::HashMap;
 use std::io::Write;
 use std::{io::Read, net::TcpListener};
 
 fn main() -> std::io::Result<()> {
     let listener = TcpListener::bind("127.0.0.1:6379")?;
     println!("Listening on 127.0.0.1:6379");
+
+    // Our in-memory key-value store
+    let mut store: HashMap<String, String> = HashMap::new();
 
     for stream in listener.incoming() {
         let mut stream = stream?;
@@ -24,6 +28,31 @@ fn main() -> std::io::Result<()> {
                         } else {
                             stream.write_all(
                                 b"-ERR wrong number of arguments for 'echo' command\r\n",
+                            )?;
+                        }
+                    }
+                    "SET" => {
+                        if args.len() == 3 {
+                            store.insert(args[1].clone(), args[2].clone());
+                            stream.write_all(b"+OK\r\n")?;
+                        } else {
+                            stream.write_all(
+                                b"-ERR wrong number of arguments for 'set' command\r\n",
+                            )?;
+                        }
+                    }
+                    "GET" => {
+                        if args.len() == 2 {
+                            if let Some(value) = store.get(&args[1]) {
+                                let response = format!("${}\r\n{}\r\n", value.len(), value);
+                                stream.write_all(response.as_bytes())?;
+                            } else {
+                                stream.write_all(b"$-1\r\n")?; // Null bulk string
+                            }
+
+                        } else {
+                            stream.write_all(
+                                b"-ERR wrong number of arguments for 'get' command\r\n",
                             )?;
                         }
                     }
