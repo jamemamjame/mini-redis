@@ -5,14 +5,17 @@ use std::sync::{
     Mutex, // (Mutual Exclusion) ensures only one thread can modify the store at a time.
 };
 use std::thread;
+use std::time::{Duration, SystemTime};
 use std::{io::Read, net::TcpListener};
+
+type ValueWithExpiry = (String, Option<SystemTime>);
 
 fn main() -> std::io::Result<()> {
     let listener = TcpListener::bind("127.0.0.1:6379")?;
     println!("Listening on 127.0.0.1:6379");
 
     // Shared, thread-safe in-memory store
-    let store = Arc::new(Mutex::new(HashMap::new()));
+    let store = Arc::new(Mutex::new(HashMap::<String, ValueWithExpiry>::new()));
 
     for stream in listener.incoming() {
         let mut stream = stream?;
@@ -27,7 +30,7 @@ fn main() -> std::io::Result<()> {
                     Err(_) => break,
                 };
                 let input = &buffer[..n];
-                
+
                 if let Some(args) = parse_resp(input) {
                     if args.len() > 0 {
                         match args[0].to_uppercase().as_str() {
@@ -47,7 +50,7 @@ fn main() -> std::io::Result<()> {
                             "SET" => {
                                 if args.len() == 3 {
                                     let mut store = store.lock().unwrap();
-                                    store.insert(args[1].clone(), args[2].clone());
+                                    store.insert(args[1].clone(), (args[2].clone(), None));
                                     let _ = stream.write_all(b"+OK\r\n");
                                 } else {
                                     let _ = stream.write_all(
@@ -57,8 +60,16 @@ fn main() -> std::io::Result<()> {
                             }
                             "GET" => {
                                 if args.len() == 2 {
-                                    let store = store.lock().unwrap();
-                                    if let Some(value) = store.get(&args[1]) {
+                                    let mut store = store.lock().unwrap();
+                                    if let Some((value, expiry)) = store.get(&args[1]) {
+                                        // Check if expired
+                                        if let Some(expiry_time) = expiry {
+                                            if SystemTime::now() > *expiry_time {
+                                                store.remove(&args[1]);
+                                                let _ = stream.write_all(b"$-1\r\n");
+                                                continue;
+                                            }
+                                        }
                                         let response = format!("${}\r\n{}\r\n", value.len(), value);
                                         let _ = stream.write_all(response.as_bytes());
                                     } else {
@@ -68,6 +79,26 @@ fn main() -> std::io::Result<()> {
                                 } else {
                                     let _ = stream.write_all(
                                         b"-ERR wrong number of arguments for 'get' command\r\n",
+                                    );
+                                }
+                            }
+                            "EXPIRE" => {
+                                if args.len() == 3 {
+                                    let mut store = store.lock().unwrap();
+                                    if let Some((value, _)) = store.get_mut(&args[1]) {
+                                        if let Ok(seconds) = args[2].parse::<u64>() {
+                                            let expiry =
+                                                SystemTime::now() + Duration::from_secs(seconds);
+                                            *store.get_mut(&args[1]).unwrap() =
+                                                (value.clone(), Some(expiry));
+                                            let _ = stream.write_all(b":1\r\n");
+                                        }
+                                    } else {
+                                        let _ = stream.write_all(b":0\r\n"); // 0 means key not found
+                                    }
+                                } else {
+                                    let _ = stream.write_all(
+                                        b"-ERR wrong number of arguments for 'expire' command\r\n",
                                     );
                                 }
                             }
