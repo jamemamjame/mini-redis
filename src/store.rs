@@ -172,6 +172,21 @@ impl Store {
                     stream.write_all(b"-ERR wrong number of arguments for 'ttl' command\r\n").await?;
                 }
             }
+            "SETEX" => {
+                if args.len() == 4 {
+                    if let Ok(seconds) = args[2].parse::<u64>() {
+                        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
+                        let expiry = now + seconds;
+                        self.data.insert(args[1].clone(), (args[3].clone(), Some(expiry)));
+                        self.save().await;
+                        stream.write_all(b"+OK\r\n").await?;
+                    } else {
+                        stream.write_all(b"-ERR invalid expire time\r\n").await?;
+                    }
+                } else {
+                    stream.write_all(b"-ERR wrong number of arguments for 'setex' command\r\n").await?;
+                }
+            }
             _ => {
                 stream.write_all(b"-ERR unknown command\r\n").await?;
             }
