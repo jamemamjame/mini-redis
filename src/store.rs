@@ -42,6 +42,7 @@ impl Store {
             "SET" => {
                 if args.len() == 3 {
                     self.data.insert(args[1].clone(), (args[2].clone(), None));
+                    self.save();
                     stream.write_all(b"+OK\r\n");
                 } else {
                     stream.write_all(b"-ERR wrong number of arguments for 'set' command\r\n");
@@ -73,6 +74,7 @@ impl Store {
                         if let Ok(seconds) = args[2].parse::<u64>() {
                             let expiry = SystemTime::now() + Duration::from_secs(seconds);
                             *self.data.get_mut(&args[1]).unwrap() = (value.clone(), Some(expiry));
+                            self.save();
                             stream.write_all(b":1\r\n");
                         }
                     } else {
@@ -85,6 +87,7 @@ impl Store {
             "DEL" => {
                 if args.len() == 2 {
                     if self.data.remove(&args[1]).is_some() {
+                        self.save();
                         stream.write_all(b":1\r\n"); // 1 means key was deleted
                     } else {
                         stream.write_all(b":0\r\n"); // 0 means key did not exist
@@ -101,6 +104,7 @@ impl Store {
                         Ok(num) => {
                             let new_num = num + 1;
                             *value_ref = new_num.to_string();
+                            self.save();
                             let response = format!(":{}\r\n", new_num);
                             stream.write_all(response.as_bytes());
                         }
@@ -120,6 +124,7 @@ impl Store {
                         Ok(num) => {
                             let new_num = num - 1;
                             *value_ref = new_num.to_string();
+                            self.save();
                             let response = format!(":{}\r\n", new_num);
                             stream.write_all(response.as_bytes());
                         }
