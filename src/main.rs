@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::fmt::format;
 use std::io::Write;
 use std::sync::{
     Arc,   // (Atomic Reference Counted) allows multiple threads to share ownership.
@@ -113,6 +114,61 @@ fn main() -> std::io::Result<()> {
                                 } else {
                                     let _ = stream.write_all(
                                         b"-ERR wrong number of arguments for 'del' command\r\n",
+                                    );
+                                }
+                            }
+                            "INCR" => {
+                                if args.len() == 2 {
+                                    let mut store = store.lock().unwrap();
+                                    let entry = store
+                                        .entry(args[1].clone())
+                                        .or_insert(("0".to_string(), None));
+                                    let value_ref = &mut entry.0;
+                                    match value_ref.parse::<i64>() {
+                                        Ok(num) => {
+                                            let new_num = num + 1;
+                                            *value_ref = new_num.to_string();
+                                            let response = format!(":{}\r\n", new_num);
+                                            let _ = stream.write_all(response.as_bytes());
+                                        }
+                                        Err(_) => {
+                                            let _ = stream.write_all(
+                                                b"-ERR value is not an integer or out of range\r\n",
+                                            );
+                                        }
+                                    }
+                                } else {
+                                    let _ = stream.write_all(
+                                        b"-ERR wrong number of arguments for 'incr' command\r\n",
+                                    );
+                                }
+                            }
+                            "DECR" => {
+                                if args.len() == 2 {
+                                    let mut store: std::sync::MutexGuard<
+                                        '_,
+                                        HashMap<String, (String, Option<SystemTime>)>,
+                                    > = store.lock().unwrap();
+                                    let entry = store
+                                        .entry(args[1].clone())
+                                        .or_insert(("0".to_string(), None));
+                                    let value_ref = &mut entry.0;
+                                    match value_ref.parse::<i64>() {
+                                        Ok(num) => {
+                                            let new_num = num - 1;
+                                            *value_ref = new_num.to_string();
+                                            let response = format!(":{}\r\n", new_num);
+                                            let _ = stream.write_all(response.as_bytes());
+                                        }
+                                        Err(_) => {
+                                            let _ = stream.write_all(
+                                                b"-ERR value is not an integer or out of range\r\n",
+                                            );
+                                        }
+                                    }
+                                } else {
+                                    let _ = stream.write_all(
+                                        b"-ERR wrong number of arguments for 'decr' command\r\n",
                                     );
                                 }
                             }
