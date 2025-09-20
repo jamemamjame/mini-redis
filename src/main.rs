@@ -102,6 +102,20 @@ fn main() -> std::io::Result<()> {
                                     );
                                 }
                             }
+                            "DEL" => {
+                                if args.len() == 2 {
+                                    let mut store = store.lock().unwrap();
+                                    if store.remove(&args[1]).is_some() {
+                                        let _ = stream.write_all(b":1\r\n"); // 1 means key was deleted
+                                    } else {
+                                        let _ = stream.write_all(b":0\r\n"); // 0 means key did not exist
+                                    }
+                                } else {
+                                    let _ = stream.write_all(
+                                        b"-ERR wrong number of arguments for 'del' command\r\n",
+                                    );
+                                }
+                            }
                             _ => {
                                 let _ = stream.write_all(b"-ERR unknown command\r\n");
                             }
