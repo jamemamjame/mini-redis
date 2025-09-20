@@ -1,8 +1,9 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::fs::{File, OpenOptions};
-use std::io::{Read, Write};
+use std::fs::File;
+use std::io::Read;
 use std::time::{Duration, SystemTime};
+use tokio::io::AsyncWriteExt;
 
 #[derive(Serialize, Deserialize)]
 pub struct Store {
@@ -22,30 +23,30 @@ impl Store {
         Store { data: HashMap::new() }
     }
 
-    pub fn handle_command(&mut self, args: &[String], stream: &mut impl Write) -> std::io::Result<()> {
+    pub async fn handle_command<W: AsyncWriteExt + Unpin>(&mut self, args: &[String], stream: &mut W) -> std::io::Result<()> {
         if args.is_empty() {
-            stream.write_all(b"-ERR empty command\r\n")?;
+            stream.write_all(b"-ERR empty command\r\n").await?;
             return Ok(());
         }
         match args[0].to_uppercase().as_str() {
             "PING" => {
-                stream.write_all(b"+PONG\r\n");
+                stream.write_all(b"+PONG\r\n").await?;
             }
             "ECHO" => {
                 if args.len() == 2 {
                     let response = format!("${}\r\n{}\r\n", args[1].len(), args[1]);
-                    stream.write_all(response.as_bytes());
+                    stream.write_all(response.as_bytes()).await?;
                 } else {
-                    stream.write_all(b"-ERR wrong number of arguments for 'echo' command\r\n");
+                    stream.write_all(b"-ERR wrong number of arguments for 'echo' command\r\n").await?;
                 }
             }
             "SET" => {
                 if args.len() == 3 {
                     self.data.insert(args[1].clone(), (args[2].clone(), None));
-                    self.save();
-                    stream.write_all(b"+OK\r\n");
+                    self.save().await;
+                    stream.write_all(b"+OK\r\n").await?;
                 } else {
-                    stream.write_all(b"-ERR wrong number of arguments for 'set' command\r\n");
+                    stream.write_all(b"-ERR wrong number of arguments for 'set' command\r\n").await?;
                 }
             }
             "GET" => {
@@ -55,17 +56,17 @@ impl Store {
                         if let Some(expiry_time) = expiry {
                             if SystemTime::now() > *expiry_time {
                                 self.data.remove(&args[1]);
-                                stream.write_all(b"$-1\r\n");
+                                stream.write_all(b"$-1\r\n").await?;
                                 return Ok(());
                             }
                         }
                         let response = format!("${}\r\n{}\r\n", value.len(), value);
-                        stream.write_all(response.as_bytes());
+                        stream.write_all(response.as_bytes()).await?;
                     } else {
-                        stream.write_all(b"$-1\r\n"); // Null bulk string
+                        stream.write_all(b"$-1\r\n").await?; // Null bulk string
                     }
                 } else {
-                    stream.write_all(b"-ERR wrong number of arguments for 'get' command\r\n");
+                    stream.write_all(b"-ERR wrong number of arguments for 'get' command\r\n").await?;
                 }
             }
             "EXPIRE" => {
@@ -74,26 +75,26 @@ impl Store {
                         if let Ok(seconds) = args[2].parse::<u64>() {
                             let expiry = SystemTime::now() + Duration::from_secs(seconds);
                             *self.data.get_mut(&args[1]).unwrap() = (value.clone(), Some(expiry));
-                            self.save();
-                            stream.write_all(b":1\r\n");
+                            self.save().await;
+                            stream.write_all(b":1\r\n").await?;
                         }
                     } else {
-                        stream.write_all(b":0\r\n"); // 0 means key not found
+                        stream.write_all(b":0\r\n").await?; // 0 means key not found
                     }
                 } else {
-                    stream.write_all(b"-ERR wrong number of arguments for 'expire' command\r\n");
+                    stream.write_all(b"-ERR wrong number of arguments for 'expire' command\r\n").await?;
                 }
             }
             "DEL" => {
                 if args.len() == 2 {
                     if self.data.remove(&args[1]).is_some() {
-                        self.save();
-                        stream.write_all(b":1\r\n"); // 1 means key was deleted
+                        self.save().await;
+                        stream.write_all(b":1\r\n").await?; // 1 means key was deleted
                     } else {
-                        stream.write_all(b":0\r\n"); // 0 means key did not exist
+                        stream.write_all(b":0\r\n").await?; // 0 means key did not exist
                     }
                 } else {
-                    stream.write_all(b"-ERR wrong number of arguments for 'del' command\r\n");
+                    stream.write_all(b"-ERR wrong number of arguments for 'del' command\r\n").await?;
                 }
             }
             "INCR" => {
@@ -104,16 +105,16 @@ impl Store {
                         Ok(num) => {
                             let new_num = num + 1;
                             *value_ref = new_num.to_string();
-                            self.save();
+                            self.save().await;
                             let response = format!(":{}\r\n", new_num);
-                            stream.write_all(response.as_bytes());
+                            stream.write_all(response.as_bytes()).await?;
                         }
                         Err(_) => {
-                            stream.write_all(b"-ERR value is not an integer or out of range\r\n");
+                            stream.write_all(b"-ERR value is not an integer or out of range\r\n").await?;
                         }
                     }
                 } else {
-                    stream.write_all(b"-ERR wrong number of arguments for 'incr' command\r\n");
+                    stream.write_all(b"-ERR wrong number of arguments for 'incr' command\r\n").await?;
                 }
             }
             "DECR" => {
@@ -124,32 +125,32 @@ impl Store {
                         Ok(num) => {
                             let new_num = num - 1;
                             *value_ref = new_num.to_string();
-                            self.save();
+                            self.save().await;
                             let response = format!(":{}\r\n", new_num);
-                            stream.write_all(response.as_bytes());
+                            stream.write_all(response.as_bytes()).await?;
                         }
                         Err(_) => {
-                            stream.write_all(b"-ERR value is not an integer or out of range\r\n");
+                            stream.write_all(b"-ERR value is not an integer or out of range\r\n").await?;
                         }
                     }
                 } else {
-                    stream.write_all(b"-ERR wrong number of arguments for 'decr' command\r\n");
+                    stream.write_all(b"-ERR wrong number of arguments for 'decr' command\r\n").await?;
                 }
             }
             "SAVE" => {
-                self.save();
-                stream.write_all(b"+OK\r\n");
+                self.save().await;
+                stream.write_all(b"+OK\r\n").await?;
             }
             _ => {
-                stream.write_all(b"-ERR unknown command\r\n");
+                stream.write_all(b"-ERR unknown command\r\n").await?;
             }
         }
         Ok(())
     }
 
-    pub fn save(&self) {
+    pub async fn save(&self) {
         if let Ok(encoded) = bincode::serialize(&self.data) {
-            std::fs::write("db.bin", encoded);
+            let _ = tokio::fs::write("db.bin", encoded).await;
         }
     }
 }
