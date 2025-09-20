@@ -204,3 +204,21 @@ impl Store {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_set_and_get() {
+        let mut store = Store {
+            data: std::collections::HashMap::new(),
+        };
+        let mut buf = Vec::new();
+        store.handle_command(&vec!["SET".into(), "foo".into(), "bar".into()], &mut buf).await.unwrap();
+        buf.clear();
+        store.handle_command(&vec!["GET".into(), "foo".into()], &mut buf).await.unwrap();
+        let response = String::from_utf8_lossy(&buf);
+        assert!(response.contains("bar"));
+    }
+}
