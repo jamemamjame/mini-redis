@@ -5,8 +5,6 @@ use std::io::Read;
 use std::time::SystemTime;
 use tokio::io::AsyncWriteExt;
 
-use crate::resp;
-
 #[derive(Serialize, Deserialize)]
 pub struct Store {
     data: HashMap<String, (String, Option<u64>)>,
@@ -156,7 +154,7 @@ impl Store {
                             let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
                             if now > *expiry_time {
                                 self.data.remove(&args[1]);
-                                stream.write_all(b":-2\r\n").await;
+                                let _ = stream.write_all(b":-2\r\n").await;
                             } else {
                                 let ttl = (*expiry_time - now).max(0);
                                 let response = format!(":{}\r\n", ttl);
