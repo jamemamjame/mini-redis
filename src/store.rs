@@ -5,6 +5,8 @@ use std::io::Read;
 use std::time::SystemTime;
 use tokio::io::AsyncWriteExt;
 
+use crate::resp;
+
 #[derive(Serialize, Deserialize)]
 pub struct Store {
     data: HashMap<String, (String, Option<u64>)>,
@@ -142,6 +144,33 @@ impl Store {
             "SAVE" => {
                 self.save().await;
                 stream.write_all(b"+OK\r\n").await?;
+            }
+            "TTL" => {
+                /*
+                -1 if the key exists but has no expiry
+                -2 if the key does not exist
+                 */
+                if args.len() == 2 {
+                    if let Some((_, expiry)) = self.data.get(&args[1]) {
+                        if let Some(expiry_time) = expiry {
+                            let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
+                            if now > *expiry_time {
+                                self.data.remove(&args[1]);
+                                stream.write_all(b":-2\r\n").await;
+                            } else {
+                                let ttl = (*expiry_time - now).max(0);
+                                let response = format!(":{}\r\n", ttl);
+                                stream.write_all(response.as_bytes()).await?
+                            }
+                        } else {
+                            stream.write_all(b":-1\r\n").await?;
+                        }
+                    } else {
+                        stream.write_all(b":-2\r\n").await?;
+                    }
+                } else {
+                    stream.write_all(b"-ERR wrong number of arguments for 'ttl' command\r\n").await?;
+                }
             }
             _ => {
                 stream.write_all(b"-ERR unknown command\r\n").await?;
