@@ -7,7 +7,7 @@ use tokio::io::AsyncWriteExt;
 
 #[derive(Serialize, Deserialize)]
 pub struct Store {
-    data: HashMap<String, (String, Option<SystemTime>)>,
+    data: HashMap<String, (String, Option<u64>)>,
 }
 
 impl Store {
@@ -54,7 +54,8 @@ impl Store {
                     if let Some((value, expiry)) = self.data.get(&args[1]) {
                         // Check if expired
                         if let Some(expiry_time) = expiry {
-                            if SystemTime::now() > *expiry_time {
+                            let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
+                            if now > *expiry_time {
                                 self.data.remove(&args[1]);
                                 stream.write_all(b"$-1\r\n").await?;
                                 return Ok(());
@@ -73,7 +74,8 @@ impl Store {
                 if args.len() == 3 {
                     if let Some((value, _)) = self.data.get_mut(&args[1]) {
                         if let Ok(seconds) = args[2].parse::<u64>() {
-                            let expiry = SystemTime::now() + Duration::from_secs(seconds);
+                            let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
+                            let expiry = now + seconds;
                             *self.data.get_mut(&args[1]).unwrap() = (value.clone(), Some(expiry));
                             self.save().await;
                             stream.write_all(b":1\r\n").await?;
