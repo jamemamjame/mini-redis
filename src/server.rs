@@ -8,11 +8,10 @@ use std::sync::{
 use std::thread;
 use std::{io::Read, net::TcpListener};
 
-pub fn run() -> std::io::Result<()> {
+pub fn run(store: Arc<Mutex<Store>>) -> std::io::Result<()> {
     let listener = TcpListener::bind("127.0.0.1:6379")?;
     println!("Listening on 127.0.0.1:6379");
 
-    let store = Arc::new(Mutex::new(Store::new()));
     for stream in listener.incoming() {
         let mut stream = stream?;
         let store = Arc::clone(&store);

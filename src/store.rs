@@ -1,13 +1,24 @@
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::io::Write;
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Write};
 use std::time::{Duration, SystemTime};
 
+#[derive(Serialize, Deserialize)]
 pub struct Store {
     data: HashMap<String, (String, Option<SystemTime>)>,
 }
 
 impl Store {
     pub fn new() -> Self {
+        if let Ok(mut file) = File::open("db.bin") {
+            let mut contents = Vec::new();
+            if file.read_to_end(&mut contents).is_ok() {
+                if let Ok(data) = bincode::deserialize(&contents) {
+                    return Store { data };
+                }
+            }
+        }
         Store { data: HashMap::new() }
     }
 
@@ -120,10 +131,20 @@ impl Store {
                     stream.write_all(b"-ERR wrong number of arguments for 'decr' command\r\n");
                 }
             }
+            "SAVE" => {
+                self.save();
+                stream.write_all(b"+OK\r\n");
+            }
             _ => {
                 stream.write_all(b"-ERR unknown command\r\n");
             }
         }
         Ok(())
+    }
+
+    pub fn save(&self) {
+        if let Ok(encoded) = bincode::serialize(&self.data) {
+            std::fs::write("db.bin", encoded);
+        }
     }
 }
