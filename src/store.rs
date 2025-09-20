@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 use tokio::io::AsyncWriteExt;
 
 #[derive(Serialize, Deserialize)]
@@ -153,6 +153,12 @@ impl Store {
     pub async fn save(&self) {
         if let Ok(encoded) = bincode::serialize(&self.data) {
             let _ = tokio::fs::write("db.bin", encoded).await;
+        }
+    }
+
+    pub fn save_sync(&self) {
+        if let Ok(encoded) = bincode::serialize(&self.data) {
+            let _ = std::fs::write("db.bin", encoded);
         }
     }
 }

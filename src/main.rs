@@ -13,11 +13,8 @@ async fn main() -> std::io::Result<()> {
     let store_clone = Arc::clone(&store);
 
     ctrlc::set_handler(move || {
-        let handle = tokio::runtime::Handle::current();
-        handle.block_on(async {
-            let store = store_clone.lock().await;
-            store.save().await;
-        });
+        let store = futures::executor::block_on(store_clone.lock());
+        store.save_sync();
         println!("Database saved. Exiting.");
         std::process::exit(0);
     })
